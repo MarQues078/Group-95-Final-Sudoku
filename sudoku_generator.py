@@ -1,4 +1,12 @@
-import math, random
+import math
+import random
+import pygame
+
+WINDOW_SIZE = 600
+WINDOW_HEIGHT = 650
+GRID_SIZE = 540
+CELL_SIZE = GRID_SIZE // 9
+MARGIN = (WINDOW_SIZE - GRID_SIZE) // 2
 
 """
 This was adapted from a GeeksforGeeks article "Program for Sudoku Generator" by Aarti_Rathi and Ankur Trisal
@@ -136,7 +144,7 @@ class SudokuGenerator:
                 val = random.randint(1, 9)
                 while not unused_in_box(row, col, val):
                     val = random.randint(1,9)
-                    self.board[row][col] = val
+                self.board[row][col] = val
 
     '''
     Fills the three boxes along the main diagonal of the board
@@ -245,3 +253,323 @@ def generate_sudoku(size, removed):
     sudoku.remove_cells()
     board = sudoku.get_board()
     return board
+
+
+class Cell:
+    _value_font = None
+    _sketch_font = None
+
+    def __init__(self, value, row, col, screen):
+        self.value = value
+        self.row = row
+        self.col = col
+        self.screen = screen
+        self.sketched_value = 0
+        self.selected = False
+        self.fixed = value != 0
+
+    def set_cell_value(self, value):
+        if not self.fixed:
+            self.value = value
+
+    def set_sketched_value(self, value):
+        if not self.fixed:
+            self.sketched_value = value
+
+    def draw(self):
+        x = MARGIN + self.col * CELL_SIZE
+        y = MARGIN + self.row * CELL_SIZE
+        background = (255, 235, 150) if self.selected else (255, 255, 255)
+        pygame.draw.rect(self.screen, background, (x, y, CELL_SIZE, CELL_SIZE))
+
+        if self.value:
+            if Cell._value_font is None:
+                Cell._value_font = pygame.font.Font(None, int(CELL_SIZE * 0.65))
+            color = (25, 25, 25) if self.fixed else (35, 75, 170)
+            text = Cell._value_font.render(str(self.value), True, color)
+        elif self.sketched_value:
+            if Cell._sketch_font is None:
+                Cell._sketch_font = pygame.font.Font(None, int(CELL_SIZE * 0.35))
+            text = Cell._sketch_font.render(str(self.sketched_value), True, (120, 120, 120))
+        else:
+            return
+
+        text_rect = text.get_rect(center=(x + CELL_SIZE // 2, y + CELL_SIZE // 2))
+        self.screen.blit(text, text_rect)
+
+
+class Board:
+    def __init__(self, width, height, screen, difficulty):
+        self.width = width
+        self.height = height
+        self.screen = screen
+        self.difficulty = difficulty
+        self.selected = None
+
+        removed_by_difficulty = {"easy": 1, "medium": 40, "hard": 50}
+        if difficulty not in removed_by_difficulty:
+            raise ValueError("Invalid difficulty")
+
+        removed = removed_by_difficulty[difficulty]
+        self.board = generate_sudoku(9, removed)
+        self.original_board = [row.copy() for row in self.board]
+        self.cells = []
+
+        for row in range(9):
+            cell_row = []
+            for col in range(9):
+                cell_row.append(Cell(self.board[row][col], row, col, screen))
+            self.cells.append(cell_row)
+
+    def draw(self):
+        for row in self.cells:
+            for cell in row:
+                cell.draw()
+
+        for index in range(10):
+            position = MARGIN + index * CELL_SIZE
+            width = 4 if index % 3 == 0 else 1
+            pygame.draw.line(self.screen, (40, 40, 40), (position, MARGIN), (position, MARGIN + GRID_SIZE), width)
+            pygame.draw.line(self.screen, (40, 40, 40), (MARGIN, position), (MARGIN + GRID_SIZE, position), width)
+
+    def select(self, row, col):
+        if not (0 <= row < 9 and 0 <= col < 9):
+            return
+        if self.cells[row][col].fixed:
+            if self.selected is not None:
+                old_row, old_col = self.selected
+                self.cells[old_row][old_col].selected = False
+            self.selected = None
+            return
+        if self.selected is not None:
+            old_row, old_col = self.selected
+            self.cells[old_row][old_col].selected = False
+        self.selected = (row, col)
+        self.cells[row][col].selected = True
+
+    def click(self, x, y):
+        if MARGIN <= x < MARGIN + GRID_SIZE and MARGIN <= y < MARGIN + GRID_SIZE:
+            return ((y - MARGIN) // CELL_SIZE, (x - MARGIN) // CELL_SIZE)
+        return None
+
+    def clear(self):
+        if self.selected is None:
+            return
+        row, col = self.selected
+        cell = self.cells[row][col]
+        if not cell.fixed:
+            cell.set_cell_value(0)
+            cell.set_sketched_value(0)
+            self.update_board()
+
+    def sketch(self, value):
+        if self.selected is None:
+            return
+        row, col = self.selected
+        cell = self.cells[row][col]
+        if not cell.fixed and 1 <= value <= 9:
+            cell.set_sketched_value(value)
+
+    def place_number(self, value):
+        if self.selected is None:
+            return
+        row, col = self.selected
+        cell = self.cells[row][col]
+        if not cell.fixed and 1 <= value <= 9:
+            cell.set_cell_value(value)
+            cell.set_sketched_value(0)
+            self.update_board()
+
+    def reset_to_original(self):
+        for row in range(9):
+            for col in range(9):
+                cell = self.cells[row][col]
+                cell.value = self.original_board[row][col]
+                cell.sketched_value = 0
+                cell.selected = False
+        self.selected = None
+        self.update_board()
+
+    def is_full(self):
+        return all(cell.value != 0 for row in self.cells for cell in row)
+
+    def update_board(self):
+        for row in range(9):
+            for col in range(9):
+                self.board[row][col] = self.cells[row][col].value
+
+    def find_empty(self):
+        for row in range(9):
+            for col in range(9):
+                if self.cells[row][col].value == 0:
+                    return (row, col)
+        return None
+
+    def check_board(self):
+        self.update_board()
+        if not self.is_full():
+            return False
+
+        valid_numbers = set(range(1, 10))
+        for row in self.board:
+            if set(row) != valid_numbers:
+                return False
+        for col in range(9):
+            if {self.board[row][col] for row in range(9)} != valid_numbers:
+                return False
+        for row_start in range(0, 9, 3):
+            for col_start in range(0, 9, 3):
+                box = {
+                    self.board[row][col]
+                    for row in range(row_start, row_start + 3)
+                    for col in range(col_start, col_start + 3)
+                }
+                if box != valid_numbers:
+                    return False
+        return True
+
+
+class Button:
+    def __init__(self, x, y, width, height, text):
+        self.rect = pygame.Rect(x, y, width, height)
+        self.text = text
+
+    def draw(self, screen):
+        pygame.draw.rect(screen, (220, 220, 220), self.rect)
+        pygame.draw.rect(screen, (40, 40, 40), self.rect, 2)
+        font = pygame.font.Font(None, 28)
+        text = font.render(self.text, True, (40, 40, 40))
+        text_rect = text.get_rect(center=self.rect.center)
+        screen.blit(text, text_rect)
+
+    def is_clicked(self, position):
+        return self.rect.collidepoint(position)
+
+
+def draw_start_screen(screen):
+    screen.fill((245, 245, 245))
+    title_font = pygame.font.Font(None, 64)
+    title = title_font.render("Sudoku", True, (40, 40, 40))
+    screen.blit(title, title.get_rect(center=(WINDOW_SIZE // 2, 150)))
+
+    subtitle_font = pygame.font.Font(None, 32)
+    subtitle = subtitle_font.render("Choose difficulty", True, (80, 80, 80))
+    screen.blit(subtitle, subtitle.get_rect(center=(WINDOW_SIZE // 2, 220)))
+
+
+def draw_win_screen(screen):
+    screen.fill((245, 245, 245))
+    title_font = pygame.font.Font(None, 64)
+    title = title_font.render("You Win!", True, (40, 120, 70))
+    screen.blit(title, title.get_rect(center=(WINDOW_SIZE // 2, 220)))
+
+    message_font = pygame.font.Font(None, 32)
+    message = message_font.render("You solved the Sudoku correctly.", True, (80, 80, 80))
+    screen.blit(message, message.get_rect(center=(WINDOW_SIZE // 2, 280)))
+
+
+def draw_try_again_screen(screen):
+    screen.fill((245, 245, 245))
+    title_font = pygame.font.Font(None, 64)
+    title = title_font.render("Try Again", True, (170, 70, 50))
+    screen.blit(title, title.get_rect(center=(WINDOW_SIZE // 2, 220)))
+
+    message_font = pygame.font.Font(None, 32)
+    message = message_font.render("The completed puzzle is not correct.", True, (80, 80, 80))
+    screen.blit(message, message.get_rect(center=(WINDOW_SIZE // 2, 280)))
+
+
+def main():
+    pygame.init()
+    screen = pygame.display.set_mode((WINDOW_SIZE, WINDOW_HEIGHT))
+    pygame.display.set_caption("Sudoku")
+    clock = pygame.time.Clock()
+
+    difficulty_buttons = {
+        "easy": Button(200, 280, 200, 60, "Easy"),
+        "medium": Button(200, 360, 200, 60, "Medium"),
+        "hard": Button(200, 440, 200, 60, "Hard"),
+    }
+    reset_button = Button(30, 585, 160, 45, "Reset")
+    restart_button = Button(220, 585, 160, 45, "Restart")
+    exit_button = Button(410, 585, 160, 45, "Exit")
+    play_again_button = Button(140, 360, 140, 55, "Play Again")
+    try_again_button = Button(140, 360, 140, 55, "Try Again")
+    win_exit_button = Button(320, 360, 140, 55, "Exit")
+
+    board = None
+    end_state = None
+    running = True
+
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                position = event.pos
+
+                if board is None:
+                    for difficulty, button in difficulty_buttons.items():
+                        if button.is_clicked(position):
+                            board = Board(GRID_SIZE, GRID_SIZE, screen, difficulty)
+                            break
+                elif end_state == "won":
+                    if play_again_button.is_clicked(position):
+                        board = None
+                        end_state = None
+                    elif win_exit_button.is_clicked(position):
+                        running = False
+                elif end_state == "wrong":
+                    if try_again_button.is_clicked(position):
+                        end_state = None
+                    elif win_exit_button.is_clicked(position):
+                        running = False
+                else:
+                    cell_position = board.click(*position)
+                    if cell_position is not None:
+                        row, col = cell_position
+                        board.select(row, col)
+
+                    if reset_button.is_clicked(position):
+                        board.reset_to_original()
+                    elif restart_button.is_clicked(position):
+                        board = None
+                    elif exit_button.is_clicked(position):
+                        running = False
+
+            elif event.type == pygame.KEYDOWN and board is not None and end_state is None:
+                if pygame.K_1 <= event.key <= pygame.K_9:
+                    board.place_number(event.key - pygame.K_0)
+                    if board.is_full():
+                        end_state = "won" if board.check_board() else "wrong"
+                elif event.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                    board.clear()
+
+        if board is None:
+            draw_start_screen(screen)
+            for button in difficulty_buttons.values():
+                button.draw(screen)
+        elif end_state == "won":
+            draw_win_screen(screen)
+            play_again_button.draw(screen)
+            win_exit_button.draw(screen)
+        elif end_state == "wrong":
+            draw_try_again_screen(screen)
+            try_again_button.draw(screen)
+            win_exit_button.draw(screen)
+        else:
+            screen.fill((255, 255, 255))
+            board.draw()
+            reset_button.draw(screen)
+            restart_button.draw(screen)
+            exit_button.draw(screen)
+
+        pygame.display.flip()
+        clock.tick(30)
+
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    main()
