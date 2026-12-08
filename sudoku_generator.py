@@ -306,7 +306,7 @@ class Board:
         self.difficulty = difficulty
         self.selected = None
 
-        removed_by_difficulty = {"easy": 1, "medium": 40, "hard": 50}
+        removed_by_difficulty = {"easy": 30, "medium": 40, "hard": 50}
         if difficulty not in removed_by_difficulty:
             raise ValueError("Invalid difficulty")
 
